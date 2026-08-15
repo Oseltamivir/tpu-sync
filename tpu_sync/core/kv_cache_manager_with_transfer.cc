@@ -73,6 +73,7 @@
 #include "tpu_sync/core/tpu_utils.h"
 #include "tpu_sync/kv_cache/kv_cache_manager_base.h"
 #include "tpu_sync/kv_cache/pool_layout.h"
+#include "tpu_sync/telemetry/metrics_api.h"
 #include "tpu_sync/transport/block_transport.h"
 #include "tpu_sync/transport/block_transport_delegate.h"
 
@@ -425,6 +426,11 @@ static CopyPlan BuildLoadCopyPlan(
 static double DurationMs(std::chrono::steady_clock::time_point start,
                          std::chrono::steady_clock::time_point end) {
   return std::chrono::duration<double, std::milli>(end - start).count();
+}
+
+static void RecordTransferDuration(double duration_ms) {
+  telemetry::RaidenMetricStore::GetGlobalMetricStore().ObserveHistogram(
+      telemetry::metric_names::kTransferDurationMs, {}, duration_ms);
 }
 
 }  // namespace
@@ -1395,6 +1401,7 @@ absl::Status KVCacheManagerWithTransfer::PoolReshardRegisterRecv(
   recv_entry.req_id = plan.req_id();
   recv_entry.is_pool_reshard = true;
   recv_entry.deadline = DeadlineFromNow();
+  recv_entry.start_time = std::chrono::steady_clock::now();
   recv_entry.chip_block_ids.assign(chip_block_ids.begin(),
                                    chip_block_ids.end());
   // Pool host mirrors cover the complete block-id space, so the wire lands at
@@ -1560,6 +1567,7 @@ void KVCacheManagerWithTransfer::StartRead(
     entry.req_id = req_id;
     entry.slot_idx = recv_slot;
     entry.deadline = DeadlineFromNow();
+    entry.start_time = std::chrono::steady_clock::now();
     entry.chip_block_ids = load_plan.h2d_local_block_ids;
     entry.total_blocks = load_plan.num_blocks;
     entry.num_completed_blocks = 0;
@@ -2610,6 +2618,9 @@ absl::Status KVCacheManagerWithTransfer::OnBlocksReceived(
           metrics_collector_->RecordLastPacket(uuid);
         }
         if (it->second.num_completed_layers == num_layers()) {
+          RecordTransferDuration(DurationMs(it->second.start_time,
+                                            std::chrono::steady_clock::now()));
+
           if (metrics_collector_) {
             metrics_collector_->RecordEnd(uuid);
           }
@@ -2767,6 +2778,9 @@ void KVCacheManagerWithTransfer::FinishPoolReshardRecvPool(
       failed_recving_.insert(it->second.req_id);
       active_recv_entries_.erase(it);
     } else {
+      RecordTransferDuration(
+          DurationMs(it->second.start_time, std::chrono::steady_clock::now()));
+
       it->second.network_completed = true;
       done_recving_.insert(it->second.req_id);
     }
@@ -2828,6 +2842,9 @@ absl::Status KVCacheManagerWithTransfer::OnLayerReceived(size_t layer_idx,
                 << ", numa=" << assigned_numa_node().value_or(-1);
       entry.num_completed_layers++;
       if (entry.num_completed_layers == num_layers()) {
+        RecordTransferDuration(
+            DurationMs(entry.start_time, std::chrono::steady_clock::now()));
+
         if (metrics_collector) {
           metrics_collector->RecordH2dComplete(uuid);
         }
