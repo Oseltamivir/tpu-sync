@@ -53,6 +53,8 @@ inline constexpr absl::string_view kSentBytesTotal = "sent_bytes_total";
 inline constexpr absl::string_view kReceivedBytesTotal = "received_bytes_total";
 inline constexpr absl::string_view kTransferFailuresTotal =
     "transfer_failures_total";
+inline constexpr absl::string_view kH2dTransferTimeMs = "h2d_transfer_time_ms";
+inline constexpr absl::string_view kD2hTransferTimeMs = "d2h_transfer_time_ms";
 
 }  // namespace metric_names
 
@@ -64,6 +66,10 @@ inline constexpr absl::string_view kReceivedBytesTotal =
     "Total count of bytes received over TPU Raiden interfaces.";
 inline constexpr absl::string_view kTransferFailuresTotal =
     "Cumulative total count of transfer failures across all interfaces.";
+inline constexpr absl::string_view kH2dTransferTimeMs =
+    "Host-to-Device transfer latency in milliseconds.";
+inline constexpr absl::string_view kD2hTransferTimeMs =
+    "Device-to-Host transfer latency in milliseconds.";
 
 }  // namespace metric_descriptions
 
@@ -84,10 +90,22 @@ inline constexpr MetricMetadata kTransferFailuresTotal{
     .description = metric_descriptions::kTransferFailuresTotal,
     .type = MetricType::kCounter};
 
+inline constexpr MetricMetadata kH2dTransferTimeMs{
+    .name = metric_names::kH2dTransferTimeMs,
+    .description = metric_descriptions::kH2dTransferTimeMs,
+    .type = MetricType::kHistogram};
+
+inline constexpr MetricMetadata kD2hTransferTimeMs{
+    .name = metric_names::kD2hTransferTimeMs,
+    .description = metric_descriptions::kD2hTransferTimeMs,
+    .type = MetricType::kHistogram};
+
 inline constexpr MetricMetadata kAllMetrics[] = {
     kSentBytesTotal,
     kReceivedBytesTotal,
     kTransferFailuresTotal,
+    kH2dTransferTimeMs,
+    kD2hTransferTimeMs,
 };
 
 }  // namespace metric_metadata

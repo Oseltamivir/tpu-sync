@@ -483,8 +483,7 @@ struct PjRtCopyFuture {
     return status;
   }
 
-  template <typename F>
-  void OnReady(F&& f) {
+  void EnsureFutureMaterialized() {
     if (!future.IsValid() && !event_bundles.empty()) {
       auto [promise, fut] = xla::MakePromise();
       future = fut;
@@ -509,26 +508,32 @@ struct PjRtCopyFuture {
         promise.Set();
       }).detach();
     }
+  }
 
+  template <typename F>
+  void OnReadyStatus(F&& f) {
+    EnsureFutureMaterialized();
     if (future.IsValid()) {
-      future.OnReady([holds = holds, keep_alive = keep_alive,
+      future.OnReady([keep_alive = keep_alive,
                       f = std::forward<F>(f)](absl::Status status) mutable {
-        if (status.ok()) {
-          std::forward<F>(f)(absl::StatusOr<BufferHolders>(holds));
-        } else {
-          std::forward<F>(f)(absl::StatusOr<BufferHolders>(status));
-        }
+        std::forward<F>(f)(status);
       });
       return;
     }
-    // Event-only (offload) path: callers normally poll via IsReady/Await;
-    // resolve synchronously here for the rare OnReady caller.
     absl::Status s = Await();
-    if (s.ok()) {
-      std::forward<F>(f)(absl::StatusOr<BufferHolders>(holds));
-    } else {
-      std::forward<F>(f)(absl::StatusOr<BufferHolders>(s));
-    }
+    std::forward<F>(f)(s);
+  }
+
+  template <typename F>
+  void OnReady(F&& f) {
+    OnReadyStatus([holds = holds,
+                   f = std::forward<F>(f)](absl::Status status) mutable {
+      if (status.ok()) {
+        std::forward<F>(f)(absl::StatusOr<BufferHolders>(holds));
+      } else {
+        std::forward<F>(f)(absl::StatusOr<BufferHolders>(status));
+      }
+    });
   }
 
   absl::Status Await() {
