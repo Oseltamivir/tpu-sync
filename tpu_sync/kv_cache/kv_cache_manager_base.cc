@@ -256,6 +256,27 @@ KVCacheManagerBase::KVCacheManagerBase(
 
   is_blocked_layout_ = (shape.dimensions().size() == 5);
 
+  // Every per-block offset in the transfer path assumes one index of the major
+  // dimension is a contiguous byte range. When it is not, registration succeeds
+  // with a slice size approaching the whole buffer: host staging is sized from
+  // it, and the transfers themselves address the wrong bytes. Reject it here,
+  // where the layout is known, rather than corrupting data later.
+  {
+    const xla::Layout* xla_layout =
+        shape.has_layout() ? &shape.layout() : nullptr;
+    if (!raiden::IsMajorSliceAddressable(shape, xla_layout)) {
+      throw std::runtime_error(absl::StrCat(
+          "KVCacheManagerBase: the major (block) dimension of ",
+          shape.ToString(), " is not addressable as contiguous byte slices",
+          xla_layout ? absl::StrCat(" under layout ", xla_layout->ToString())
+                     : std::string(),
+          ". Tiling interleaves adjacent blocks, so no per-block transfer is "
+          "possible for this layout. Place the buffer with the major dimension "
+          "outermost, e.g. in JAX: jax.device_put(x, Format(Layout("
+          "major_to_minor=(0, 1, ..., rank-1)), sharding))."));
+    }
+  }
+
   // max_physical_size_ will be set to the max across all layers below.
   max_physical_size_ = 0;
 
