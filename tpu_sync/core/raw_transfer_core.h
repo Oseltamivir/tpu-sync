@@ -95,6 +95,32 @@ inline const PJRT_RawBuffer_Extension* GetRawBufferExtension(
       PJRT_Extension_Type::PJRT_Extension_Type_RawBuffer);
 }
 
+// Whether one index of the major (block) dimension names a contiguous byte
+// range, which is what GetMajorSliceByteSize below returns and what every
+// per-block offset in the transfer path assumes.
+//
+// It does not hold for two tiled layout families:
+//
+//   * Rank >= 3 where the major dim is itself one of the two most-minor
+//     physical dims. Tiling then interleaves adjacent blocks inside a tile, so
+//     no (offset, size) pair describes one block. XLA chooses this for a rank-5
+//     uint8 cache once the block count grows (measured on tpu7x: the layout
+//     flips from {0,1,2,3,4} to {1,2,3,4,0} between 65 and 80 blocks, with tile
+//     T(8,128)(4,1), so four adjacent blocks share a 32-bit word), and the
+//     computed slice inflates toward the size of the whole buffer.
+//   * Rank < 3, which falls through to the dense stride below without
+//     consulting the tiles at all.
+inline bool IsMajorSliceAddressable(const xla::Shape& shape,
+                                    const xla::Layout* layout) {
+  if (layout == nullptr || layout->tiles().empty()) {
+    return true;  // Untiled: the dense stride is exact.
+  }
+  if (shape.dimensions_size() < 3) {
+    return false;
+  }
+  return layout->minor_to_major(0) != 0 && layout->minor_to_major(1) != 0;
+}
+
 inline int64_t GetMajorSliceByteSize(const xla::Shape& shape) {
   if (shape.dimensions_size() == 0) return 0;
 
